@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/components/chatpanel.tsx","./src/components/drawer.tsx","./src/components/filechangesmodal.tsx","./src/components/planpane.tsx","./src/components/reviewchecklistsidebar.tsx","./src/components/settingsmodal.tsx","./src/utils/elklayout.ts"],"version":"5.9.3"}
