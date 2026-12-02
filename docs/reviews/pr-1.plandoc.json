@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "kind": "pr",
+  "repo": "CharlieMouse/pull-request-arch",
+  "prNumber": 1,
+  "updatedAt": "2026-12-02T20:51:18.416Z",
+  "planDoc": {
+    "title": "Review Assistant PR #1 Architecture",
+    "nodes": [
+      {
+        "id": "react-client",
+        "title": "React Frontend (Client)",
+        "description": "Vite + TypeScript SPA with interactive ELK diagram and review panels",
+        "status": "proposed",
+        "fileBadges": [
+          {
+            "path": "client/src/App.tsx",
+            "label": "App.tsx",
+            "status": "A"
+          },
+          {
+            "path": "client/src/main.tsx",
+            "label": "main.tsx",
+            "status": "A"
+          },
+          {
+            "path": "client/src/types.ts",
+            "label": "types.ts",
+            "status": "A"
+          },
+          {
+            "path": "client/src/styles.css",
+            "label": "styles.css",
+            "status": "A"
+          },
+          {
+            "path": "client/vite.config.ts",
+            "label": "vite.config.ts",
+            "status": "A"
+          }
+        ],
+        "children": [
+          {
+            "id": "plan-pane",
+            "title": "PlanPane & ELK Layout",
+            "description": "Visual architecture blueprint with pan/zoom and file badges",
+            "status": "proposed",
+            "fileBadges": [
+              {
+                "path": "client/src/components/PlanPane.tsx",
+                "label": "PlanPane.tsx",
+                "status": "A"
+              },
+              {
+                "path": "client/src/utils/elkLayout.ts",
+                "label": "elkLayout.ts",
+                "status": "A"
+              }
+            ]
+          },
+          {
+            "id": "drawer-modals",
+            "title": "Drawer, Diffs & Settings",
+            "description": "PR selector, file changes modal, and API settings",
+            "status": "proposed",
+            "fileBadges": [
+              {
+                "path": "client/src/components/Drawer.tsx",
+                "label": "Drawer.tsx",
+                "status": "A"
+              },
+              {
+                "path": "client/src/components/FileChangesModal.tsx",
+                "label": "FileChangesModal.tsx",
+                "status": "A"
+              },
+              {
+                "path": "client/src/components/SettingsModal.tsx",
+                "label": "SettingsModal.tsx",
+                "status": "A"
+              }
+            ]
+          },
+          {
+            "id": "chat-checklist",
+            "title": "ChatPanel & Checklist",
+            "description": "AI agent chat stream, tool call logs, and review criteria sidebar",
+            "status": "proposed",
+            "fileBadges": [
+              {
+                "path": "client/src/components/ChatPanel.tsx",
+                "label": "ChatPanel.tsx",
+                "status": "A"
+              },
+              {
+                "path": "client/src/components/ReviewChecklistSidebar.tsx",
+                "label": "ReviewChecklistSidebar.tsx",
+                "status": "A"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "node-server",
+        "title": "Node.js Backend (Server)",
+        "description": "Express + WebSocket gateway and workspace manager",
+        "status": "proposed",
+        "fileBadges": [
+          {
+            "path": "server/src/index.ts",
+            "label": "index.ts",
+            "status": "A"
+          },
+          {
+            "path": "server/src/WorkspaceServer.ts",
+            "label": "WorkspaceServer.ts",
+            "status": "A"
+          },
+          {
+            "path": "server/src/types.ts",
+            "label": "types.ts",
+            "status": "A"
+          },
+          {
+            "path": "server/src/settings.ts",
+            "label": "settings.ts",
+            "status": "A"
+          }
+        ],
+        "children": [
+          {
+            "id": "gemini-sdk",
+            "title": "Gemini Agent Runner",
+            "description": "Function-calling loop integrating @google/genai",
+            "status": "proposed",
+            "fileBadges": [
+              {
+                "path": "server/src/agent.ts",
+                "label": "agent.ts",
+                "status": "A"
+              }
+            ]
+          },
+          {
+            "id": "git-worktree",
+            "title": "Workspaces & Worktrees",
+            "description": "Git worktree management and local file diff inspection",
+            "status": "proposed",
+            "fileBadges": [
+              {
+                "path": "server/src/workspaces.ts",
+                "label": "workspaces.ts",
+                "status": "A"
+              },
+              {
+                "path": "server/src/worktree.ts",
+                "label": "worktree.ts",
+                "status": "A"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "github-api",
+        "title": "GitHub Integration",
+        "description": "Fetching PR summaries, metadata, and file diffs",
+        "status": "proposed",
+        "fileBadges": [
+          {
+            "path": "server/src/github.ts",
+            "label": "github.ts",
+            "status": "A"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "react-client",
+        "target": "node-server",
+        "label": "HTTP / WebSocket / JSON"
+      },
+      {
+        "id": "e2",
+        "source": "node-server",
+        "target": "github-api",
+        "label": "PRs / Diffs"
+      },
+      {
+        "id": "e3",
+        "source": "node-server",
+        "target": "gemini-sdk",
+        "label": "Agent loop & Tool calls"
+      },
+      {
+        "id": "e4",
+        "source": "node-server",
+        "target": "git-worktree",
+        "label": "Worktrees & Local diffs"
+      }
+    ]
+  }
+}
