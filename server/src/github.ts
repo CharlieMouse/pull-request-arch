@@ -1,5 +1,5 @@
 import { getGithubToken } from './settings.js';
-import { FileDiff, FileStatus, PullRequestSummary } from './types.js';
+import { CheckRunSummary, FileDiff, FileStatus, PullRequestSummary } from './types.js';
 
 function githubHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
@@ -125,4 +125,136 @@ export async function fetchPullRequestFiles(repo: string, prNumber: number): Pro
     additions: f.additions,
     deletions: f.deletions,
   }));
+}
+
+export async function fetchCheckRuns(repo: string, headSha: string): Promise<CheckRunSummary[]> {
+  if (!headSha) return [];
+  const res = await fetch(
+    `https://api.github.com/repos/${repo}/commits/${headSha}/check-runs?per_page=30`,
+    { headers: githubHeaders() }
+  );
+  if (!res.ok) {
+    return [];
+  }
+  const data = (await res.json()) as {
+    check_runs?: Array<{
+      id: number;
+      name: string;
+      status: string;
+      conclusion: string | null;
+      html_url: string;
+    }>;
+  };
+  return (data.check_runs ?? []).map((cr) => ({
+    id: cr.id,
+    name: cr.name,
+    status: cr.status,
+    conclusion: cr.conclusion,
+    htmlUrl: cr.html_url,
+  }));
+}
+
+export async function publishPlanDocPr(params: {
+  repo: string;
+  filePath: string;
+  contentJson: string;
+  branchName: string;
+  commitMessage: string;
+  prTitle: string;
+  prBody: string;
+}): Promise<{ prNumber: number; prUrl: string }> {
+  const token = getGithubToken();
+  if (!token) {
+    throw new Error('A GitHub token with Contents and Pull requests write access is required.');
+  }
+  const headers = {
+    ...githubHeaders(),
+    'Content-Type': 'application/json',
+  };
+
+  // 1. Get default branch
+  const repoRes = await fetch(`https://api.github.com/repos/${params.repo}`, { headers });
+  if (!repoRes.ok) {
+    throw new Error(`Failed to fetch repo info (${repoRes.status})`);
+  }
+  const repoInfo = (await repoRes.json()) as { default_branch: string };
+  const baseBranch = repoInfo.default_branch || 'main';
+
+  // 2. Get base branch SHA
+  const refRes = await fetch(
+    `https://api.github.com/repos/${params.repo}/git/ref/heads/${encodeURIComponent(baseBranch)}`,
+    { headers }
+  );
+  if (!refRes.ok) {
+    throw new Error(`Failed to read base branch "${baseBranch}" (${refRes.status})`);
+  }
+  const refInfo = (await refRes.json()) as { object: { sha: string } };
+
+  // 3. Create branch (ignore 422 if branch already exists)
+  const createRefRes = await fetch(`https://api.github.com/repos/${params.repo}/git/refs`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ref: `refs/heads/${params.branchName}`,
+      sha: refInfo.object.sha,
+    }),
+  });
+  if (!createRefRes.ok && createRefRes.status !== 422) {
+    const errText = await createRefRes.text();
+    throw new Error(
+      `Failed to create branch (${createRefRes.status} — ensure token has Contents: Read & write): ${errText.slice(0, 180)}`
+    );
+  }
+
+  // 4. Check if file already exists on branch to get its sha
+  let existingFileSha: string | undefined;
+  const existingRes = await fetch(
+    `https://api.github.com/repos/${params.repo}/contents/${params.filePath}?ref=${encodeURIComponent(params.branchName)}`,
+    { headers }
+  );
+  if (existingRes.ok) {
+    const existingData = (await existingRes.json()) as { sha?: string };
+    existingFileSha = existingData.sha;
+  }
+
+  // 5. Commit the file via Contents API
+  const putRes = await fetch(
+    `https://api.github.com/repos/${params.repo}/contents/${params.filePath}`,
+    {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        message: params.commitMessage,
+        content: Buffer.from(params.contentJson, 'utf-8').toString('base64'),
+        branch: params.branchName,
+        ...(existingFileSha ? { sha: existingFileSha } : {}),
+      }),
+    }
+  );
+  if (!putRes.ok) {
+    const errText = await putRes.text();
+    throw new Error(
+      `Failed to commit ${params.filePath} (${putRes.status} — ensure token has Contents: Read & write): ${errText.slice(0, 180)}`
+    );
+  }
+
+  // 6. Open Pull Request
+  const prRes = await fetch(`https://api.github.com/repos/${params.repo}/pulls`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      title: params.prTitle,
+      head: params.branchName,
+      base: baseBranch,
+      body: params.prBody,
+    }),
+  });
+  if (!prRes.ok) {
+    const errText = await prRes.text();
+    throw new Error(
+      `Committed ${params.filePath} to ${params.branchName}, but failed to open PR (${prRes.status} — ensure token has Pull requests: Read & write): ${errText.slice(0, 180)}`
+    );
+  }
+  const prData = (await prRes.json()) as { number: number; html_url: string };
+  return { prNumber: prData.number, prUrl: prData.html_url };
 }

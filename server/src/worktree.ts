@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { DATA_DIR, getGithubToken } from './settings.js';
-import { FileDiff, FileStatus } from './types.js';
+import { FileDiff, FileStatus, PlanDoc } from './types.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -64,6 +64,56 @@ export async function preparePrWorktree(repo: string, prNumber: number): Promise
   }
 
   return worktreeDir;
+}
+
+export async function prepareRepoWorktree(repo: string): Promise<string> {
+  ensureDirs();
+  const slug = repoSlug(repo);
+  const bareRepoDir = path.join(REPOS_DIR, `${slug}.git`);
+  const worktreeDir = path.join(WORKTREES_DIR, `${slug}__main`);
+
+  if (!fs.existsSync(bareRepoDir)) {
+    await execFileAsync('git', ['clone', '--bare', '--depth=1', cloneUrl(repo), bareRepoDir], {
+      maxBuffer: 10 * 1024 * 1024,
+    });
+  }
+
+  await runGit(['fetch', '--depth=1', cloneUrl(repo), '+HEAD:refs/heads/repo-main'], bareRepoDir);
+
+  if (fs.existsSync(worktreeDir)) {
+    await runGit(['checkout', '--force', 'repo-main'], worktreeDir);
+  } else {
+    await runGit(['worktree', 'add', '--force', worktreeDir, 'repo-main'], bareRepoDir);
+  }
+
+  return worktreeDir;
+}
+
+export function readRepoPlanDoc(worktreePath: string, relPath: string): PlanDoc | undefined {
+  if (!worktreePath) return undefined;
+  const fullPath = path.join(worktreePath, relPath);
+  if (!fs.existsSync(fullPath)) return undefined;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf-8')) as {
+      planDoc?: PlanDoc;
+      title?: string;
+      nodes?: PlanDoc['nodes'];
+      edges?: PlanDoc['edges'];
+    };
+    if (parsed.planDoc && Array.isArray(parsed.planDoc.nodes)) {
+      return parsed.planDoc;
+    }
+    if (Array.isArray(parsed.nodes)) {
+      return {
+        title: parsed.title ?? 'Architecture',
+        nodes: parsed.nodes,
+        edges: parsed.edges ?? [],
+      };
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

@@ -60,7 +60,7 @@ export function getGithubToken(): string | undefined {
 
 export function getGeminiModel(): string {
   const stored = readStored();
-  return stored.geminiModel || process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  return stored.geminiModel || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 }
 
 export function getPublicSettings(): AppSettings {

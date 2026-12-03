@@ -1,10 +1,13 @@
 import React from 'react';
-import { CheckCircle2, CircleDashed, XCircle } from 'lucide-react';
-import { ChecklistVerdict, ReviewCriterion } from '../types';
+import { CheckCircle2, CircleDashed, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
+import { CheckRunSummary, ChecklistVerdict, ReviewCriterion } from '../types';
 
 interface ReviewChecklistSidebarProps {
   checklist: ReviewCriterion[];
+  checkRuns?: CheckRunSummary[];
+  isPrWorkspace?: boolean;
   onToggleVerdict: (criterionId: string, nextVerdict: ChecklistVerdict) => void;
+  onRefreshCheckRuns?: () => void;
 }
 
 const NEXT_VERDICT: Record<ChecklistVerdict, ChecklistVerdict> = {
@@ -15,7 +18,10 @@ const NEXT_VERDICT: Record<ChecklistVerdict, ChecklistVerdict> = {
 
 export const ReviewChecklistSidebar: React.FC<ReviewChecklistSidebarProps> = ({
   checklist,
+  checkRuns,
+  isPrWorkspace,
   onToggleVerdict,
+  onRefreshCheckRuns,
 }) => {
   return (
     <div
@@ -121,6 +127,107 @@ export const ReviewChecklistSidebar: React.FC<ReviewChecklistSidebarProps> = ({
             </div>
           );
         })}
+
+        {isPrWorkspace && (
+          <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingTop: 8,
+                borderTop: '1px solid var(--border-subtle)',
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span>CI CHECK RUNS</span>
+              {onRefreshCheckRuns && (
+                <button
+                  type="button"
+                  onClick={onRefreshCheckRuns}
+                  title="Refresh GitHub Check Runs"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--text-secondary)',
+                    cursor: 'pointer',
+                    padding: 2,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  <RefreshCw size={12} />
+                </button>
+              )}
+            </div>
+
+            {!checkRuns || checkRuns.length === 0 ? (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                No GitHub Check Runs reported for this PR yet.
+              </div>
+            ) : (
+              checkRuns.map((cr) => {
+                const passed = cr.conclusion === 'success';
+                const failed =
+                  cr.conclusion === 'failure' ||
+                  cr.conclusion === 'timed_out' ||
+                  cr.conclusion === 'cancelled';
+                return (
+                  <a
+                    key={cr.id}
+                    href={cr.htmlUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      textDecoration: 'none',
+                      color: 'var(--text-primary)',
+                      padding: '7px 9px',
+                      borderRadius: 7,
+                      background: passed
+                        ? 'var(--checklist-yes-bg)'
+                        : failed
+                          ? 'var(--checklist-no-bg)'
+                          : 'var(--bg-panel-elevated)',
+                      border: passed
+                        ? '1px solid var(--checklist-yes-border)'
+                        : failed
+                          ? '1px solid var(--checklist-no-border)'
+                          : '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      fontSize: 12,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      {passed ? (
+                        <CheckCircle2 size={13} style={{ color: '#22c55e', flexShrink: 0 }} />
+                      ) : failed ? (
+                        <XCircle size={13} style={{ color: '#ef4444', flexShrink: 0 }} />
+                      ) : (
+                        <CircleDashed size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                      )}
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {cr.name}
+                      </span>
+                    </div>
+                    <ExternalLink size={11} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                  </a>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

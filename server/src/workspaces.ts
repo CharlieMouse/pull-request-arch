@@ -200,6 +200,35 @@ export function listWorkspaces(): Workspace[] {
   });
 }
 
+export function createOrResetRepoWorkspace(repo: string): Workspace {
+  const id = `repo-${repo.replace(/[^a-zA-Z0-9._-]/g, '__')}`;
+  const ws: Workspace = {
+    id,
+    name: `${repo} (Architecture)`,
+    kind: 'repo',
+    repo,
+    worktreePath: '',
+    status: 'preparing',
+    planDoc: {
+      title: `${repo} Architecture`,
+      nodes: [
+        {
+          id: 'preparing-repo',
+          title: 'Preparing Repository...',
+          description: `Cloning ${repo} and checking docs/architecture.plandoc.json`,
+          status: 'proposed',
+        },
+      ],
+      edges: [],
+    },
+    checklist: structuredClone(DEFAULT_CHECKLIST),
+    messages: [],
+    createdAt: new Date().toISOString(),
+  };
+  saveWorkspace(ws);
+  return ws;
+}
+
 export function createOrResetPrWorkspace(params: {
   repo: string;
   prNumber: number;

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  GitPullRequest,
   Maximize2,
   Menu,
   MessageSquare,
@@ -24,6 +25,9 @@ interface PlanPaneProps {
   onAddNodeComment: (nodeId: string, text: string) => void;
   onDeleteNodeComment: (nodeId: string, commentId: string) => void;
   onSendNodeCommentsToAi: (node: PlanNode) => void;
+  canPublishDocsPr?: boolean;
+  publishingDocsPr?: boolean;
+  onPublishDocsPr?: () => void;
 }
 
 function findNode(nodes: PlanNode[], id: string): PlanNode | undefined {
@@ -46,6 +50,9 @@ export const PlanPane: React.FC<PlanPaneProps> = ({
   onAddNodeComment,
   onDeleteNodeComment,
   onSendNodeCommentsToAi,
+  canPublishDocsPr,
+  publishingDocsPr,
+  onPublishDocsPr,
 }) => {
   const [layout, setLayout] = useState<LayoutResult>({
     width: 800,
@@ -195,6 +202,17 @@ export const PlanPane: React.FC<PlanPaneProps> = ({
         >
           {planDoc.title}
         </div>
+        {canPublishDocsPr && onPublishDocsPr && (
+          <button
+            className="icon-btn"
+            onClick={onPublishDocsPr}
+            disabled={publishingDocsPr}
+            title="Commit PlanDoc to docs/ and open a Pull Request on GitHub"
+          >
+            <GitPullRequest size={14} />
+            <span>{publishingDocsPr ? 'Publishing PR...' : 'Publish Docs PR'}</span>
+          </button>
+        )}
       </div>
 
       {/* Top-right zoom & settings controls */}
@@ -263,11 +281,17 @@ export const PlanPane: React.FC<PlanPaneProps> = ({
           height: layout.height,
         }}
       >
-        {/* Edges SVG layer */}
+        {/* Edges SVG layer (paths behind nodes) */}
         <svg
           width={layout.width}
           height={layout.height}
-          style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'visible' }}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            overflow: 'visible',
+            zIndex: 0,
+          }}
         >
           <defs>
             <marker
@@ -286,37 +310,57 @@ export const PlanPane: React.FC<PlanPaneProps> = ({
             const d = edge.points
               .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
               .join(' ');
-            const mid = edge.points[Math.floor(edge.points.length / 2)];
             return (
-              <g key={edge.id}>
-                <path
-                  d={d}
-                  fill="none"
-                  stroke="#64748b"
-                  strokeWidth={1.6}
-                  markerEnd="url(#arrowhead)"
+              <path
+                key={edge.id}
+                d={d}
+                fill="none"
+                stroke="#64748b"
+                strokeWidth={1.6}
+                markerEnd="url(#arrowhead)"
+              />
+            );
+          })}
+        </svg>
+
+        {/* Edge labels SVG layer (rendered above nodes so labels are never hidden) */}
+        <svg
+          width={layout.width}
+          height={layout.height}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            overflow: 'visible',
+            zIndex: 15,
+          }}
+        >
+          {layout.edges.map((edge) => {
+            if (!edge.label || edge.points.length < 2) return null;
+            const i = Math.floor((edge.points.length - 1) / 2);
+            const p1 = edge.points[i];
+            const p2 = edge.points[i + 1] ?? p1;
+            const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+            return (
+              <g key={`${edge.id}-label`} transform={`translate(${mid.x}, ${mid.y - 10})`}>
+                <rect
+                  x={-edge.label.length * 3.6 - 7}
+                  y={-10}
+                  width={edge.label.length * 7.2 + 14}
+                  height={20}
+                  rx={5}
+                  fill="var(--bg-panel)"
+                  stroke="var(--border-node)"
                 />
-                {edge.label && mid && (
-                  <g transform={`translate(${mid.x}, ${mid.y - 8})`}>
-                    <rect
-                      x={-edge.label.length * 3.4 - 6}
-                      y={-10}
-                      width={edge.label.length * 6.8 + 12}
-                      height={18}
-                      rx={4}
-                      fill="var(--bg-panel)"
-                      stroke="var(--border-subtle)"
-                    />
-                    <text
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fontSize={10.5}
-                      fill="var(--text-secondary)"
-                    >
-                      {edge.label}
-                    </text>
-                  </g>
-                )}
+                <text
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize={11}
+                  fontWeight={500}
+                  fill="var(--text-primary)"
+                >
+                  {edge.label}
+                </text>
               </g>
             );
           })}

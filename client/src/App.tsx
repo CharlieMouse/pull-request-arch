@@ -19,7 +19,7 @@ import {
 const DEFAULT_SETTINGS: AppSettings = {
   hasGeminiKey: false,
   hasGithubToken: false,
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-3.5-flash-lite',
   repos: ['vitejs/vite'],
   selectedRepo: 'vitejs/vite',
 };
@@ -45,6 +45,13 @@ export const App: React.FC = () => {
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffs, setDiffs] = useState<FileDiff[]>([]);
   const [selectedDiffPath, setSelectedDiffPath] = useState('');
+
+  const [publishingDocsPr, setPublishingDocsPr] = useState(false);
+  const [docsPrNotice, setDocsPrNotice] = useState<{
+    ok: boolean;
+    message: string;
+    url?: string;
+  } | null>(null);
 
   const [topHeightPct, setTopHeightPct] = useState(56);
   const wsRef = useRef<WebSocket | null>(null);
@@ -225,6 +232,50 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleOpenRepoWorkspace = async (repo: string) => {
+    const res = await fetch('/api/repos/workspace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo }),
+    });
+    const data = (await res.json()) as { workspace?: Workspace };
+    if (data.workspace) {
+      setActiveWorkspaceId(data.workspace.id);
+      setDrawerOpen(false);
+    }
+  };
+
+  const handlePublishDocsPr = async () => {
+    if (!activeWorkspace) return;
+    setPublishingDocsPr(true);
+    setDocsPrNotice(null);
+    try {
+      const res = await fetch(
+        `/api/workspaces/${encodeURIComponent(activeWorkspace.id)}/publish-docs-pr`,
+        { method: 'POST' }
+      );
+      const data = (await res.json()) as {
+        prNumber?: number;
+        prUrl?: string;
+        filePath?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Failed to publish Docs PR');
+      setDocsPrNotice({
+        ok: true,
+        message: `Published ${data.filePath} in PR #${data.prNumber}`,
+        url: data.prUrl,
+      });
+    } catch (err) {
+      setDocsPrNotice({
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setPublishingDocsPr(false);
+    }
+  };
+
   const handleAddRepo = async (repo: string) => {
     const res = await fetch('/api/repos', {
       method: 'POST',
@@ -302,7 +353,56 @@ export const App: React.FC = () => {
               const list = (node.comments ?? []).map((c) => `- ${c.text}`).join('\n');
               handleSendChat(`Review comments on "${node.title}":\n${list}`);
             }}
+            canPublishDocsPr={activeWorkspace.kind === 'repo' || activeWorkspace.kind === 'pr'}
+            publishingDocsPr={publishingDocsPr}
+            onPublishDocsPr={handlePublishDocsPr}
           />
+        )}
+        {docsPrNotice && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 12,
+              left: 12,
+              zIndex: 25,
+              padding: '8px 12px',
+              borderRadius: 8,
+              background: docsPrNotice.ok ? 'var(--checklist-yes-bg)' : 'var(--checklist-no-bg)',
+              border: docsPrNotice.ok
+                ? '1px solid var(--checklist-yes-border)'
+                : '1px solid var(--checklist-no-border)',
+              fontSize: 12.5,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              maxWidth: '75%',
+            }}
+          >
+            <span>{docsPrNotice.message}</span>
+            {docsPrNotice.url && (
+              <a
+                href={docsPrNotice.url}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: '#60a5fa', fontWeight: 600 }}
+              >
+                Open PR →
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setDocsPrNotice(null)}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+                fontWeight: 700,
+              }}
+            >
+              ×
+            </button>
+          </div>
         )}
       </div>
 
@@ -315,7 +415,15 @@ export const App: React.FC = () => {
           <>
             <ReviewChecklistSidebar
               checklist={activeWorkspace.checklist}
+              checkRuns={activeWorkspace.checkRuns}
+              isPrWorkspace={activeWorkspace.kind === 'pr'}
               onToggleVerdict={handleToggleChecklistVerdict}
+              onRefreshCheckRuns={() => {
+                if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+                wsRef.current.send(
+                  JSON.stringify({ type: 'refresh_check_runs', workspaceId: activeWorkspace.id })
+                );
+              }}
             />
             <ChatPanel
               messages={activeWorkspace.messages}
@@ -355,6 +463,7 @@ export const App: React.FC = () => {
         onSelectRepo={handleSelectRepo}
         onRefreshPrs={() => loadPrs(settings.selectedRepo)}
         onStartReview={handleStartReview}
+        onOpenRepoWorkspace={handleOpenRepoWorkspace}
         onSelectWorkspace={setActiveWorkspaceId}
       />
 

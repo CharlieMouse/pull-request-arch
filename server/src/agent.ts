@@ -51,7 +51,7 @@ function listFilesRecursive(dir: string, root: string, maxFiles = 200): string[]
   return results.sort();
 }
 
-function getToolDeclarations(isSelfWorkspace: boolean): FunctionDeclaration[] {
+function getToolDeclarations(isSelfWorkspace: boolean, hasWorktree: boolean): FunctionDeclaration[] {
   const baseTools: FunctionDeclaration[] = [
     {
       name: 'view_plandoc',
@@ -145,16 +145,18 @@ function getToolDeclarations(isSelfWorkspace: boolean): FunctionDeclaration[] {
       description: 'Fetch the list of changed files and patches for this Pull Request from GitHub.',
       parameters: { type: Type.OBJECT, properties: {} },
     });
-  } else {
+  }
+
+  if (isSelfWorkspace || hasWorktree) {
     baseTools.push(
       {
         name: 'edit_file',
         description:
-          'Edit a file in the Review Assistant codebase by replacing an exact target string with a replacement string.',
+          'Edit a file in the active workspace by replacing an exact target string with a replacement string.',
         parameters: {
           type: Type.OBJECT,
           properties: {
-            path: { type: Type.STRING, description: 'Relative file path (e.g. client/src/components/ChatPanel.tsx)' },
+            path: { type: Type.STRING, description: 'Relative file path' },
             target: { type: Type.STRING, description: 'Exact existing text to replace' },
             replacement: { type: Type.STRING, description: 'Replacement text' },
           },
@@ -163,7 +165,7 @@ function getToolDeclarations(isSelfWorkspace: boolean): FunctionDeclaration[] {
       },
       {
         name: 'write_file',
-        description: 'Create or overwrite a file in the Review Assistant codebase.',
+        description: 'Create or overwrite a file in the active workspace.',
         parameters: {
           type: Type.OBJECT,
           properties: {
@@ -172,13 +174,16 @@ function getToolDeclarations(isSelfWorkspace: boolean): FunctionDeclaration[] {
           },
           required: ['path', 'content'],
         },
-      },
-      {
-        name: 'run_typecheck',
-        description: 'Run npm run typecheck in the Review Assistant repo to verify TypeScript compilation.',
-        parameters: { type: Type.OBJECT, properties: {} },
       }
     );
+  }
+
+  if (isSelfWorkspace) {
+    baseTools.push({
+      name: 'run_typecheck',
+      description: 'Run npm run typecheck in the Review Assistant repo to verify TypeScript compilation.',
+      parameters: { type: Type.OBJECT, properties: {} },
+    });
   }
 
   return baseTools;
@@ -211,9 +216,13 @@ export async function runAgentTurn(
     ? `You are the Review Assistant self-modifying agent. You are running inside the Review Assistant repository (${REPO_ROOT}).
 You can inspect the codebase, update the live interactive architecture diagram (via view_plandoc / edit_plandoc), update the review checklist (set_review_criteria_verdict), and when asked to implement features or UI changes, edit files directly (edit_file / write_file) and run typecheck (run_typecheck).
 When the user asks you to "propose" a feature first, update the PlanDoc with nodes having status: "proposed" before editing code. When they approve or ask to implement, edit the code and update the PlanDoc to "existing" with fileBadges.`
-    : `You are the Review Assistant PR analysis agent reviewing ${ws.repo}#${ws.prNumber}: "${ws.prTitle}".
+    : ws.kind === 'repo'
+      ? `You are the Review Assistant architecture agent for the repository ${ws.repo}, checked out locally at ${ws.worktreePath}.
+Use list_files, read_file, search_files, and edit_plandoc to map and explain the repository's architecture. You can also propose changes on the diagram or edit files in the worktree when the user explicitly asks.`
+      : `You are the Review Assistant PR analysis agent reviewing ${ws.repo}#${ws.prNumber}: "${ws.prTitle}".
 The PR is checked out locally at ${ws.worktreePath || '(API-only mode)'}.
-Use get_pr_diff, list_files, read_file, and search_files to understand the PR, then use edit_plandoc to create a clear, hierarchical architectural diagram of the PR's changes with clickable fileBadges (using actual file paths from the PR). Also evaluate the review checklist items using set_review_criteria_verdict when appropriate. Be concise and helpful.`;
+Use get_pr_diff, list_files, read_file, and search_files to understand the PR, then use edit_plandoc to create a clear, hierarchical architectural diagram of the PR's changes with clickable fileBadges (using actual file paths from the PR). Also evaluate the review checklist items using set_review_criteria_verdict when appropriate.
+Do NOT modify PR files during an initial review; only use edit_file or write_file in the PR worktree when the user explicitly asks you to apply a fix. Be concise and helpful.`;
 
   // Build conversation history (last 12 messages)
   const historyContents: Content[] = ws.messages.slice(-12).map((m) => ({
@@ -226,7 +235,7 @@ Use get_pr_diff, list_files, read_file, and search_files to understand the PR, t
   });
 
   const toolCalls: ToolCallLog[] = [];
-  const declarations = getToolDeclarations(isSelf);
+  const declarations = getToolDeclarations(isSelf, Boolean(ws.worktreePath));
 
   let finalText = '';
   for (let step = 0; step < 12; step++) {
@@ -358,8 +367,8 @@ Use get_pr_diff, list_files, read_file, and search_files to understand the PR, t
           }
 
           case 'edit_file': {
-            if (!isSelf) throw new Error('edit_file is only allowed in self-modifying workspace');
-            const filePath = resolveSafePath(REPO_ROOT, String(args.path ?? ''));
+            if (!isSelf && !ws.worktreePath) throw new Error('No local worktree available to edit');
+            const filePath = resolveSafePath(rootDir, String(args.path ?? ''));
             const content = fs.readFileSync(filePath, 'utf-8');
             const target = String(args.target ?? '');
             const replacement = String(args.replacement ?? '');
@@ -373,8 +382,8 @@ Use get_pr_diff, list_files, read_file, and search_files to understand the PR, t
           }
 
           case 'write_file': {
-            if (!isSelf) throw new Error('write_file is only allowed in self-modifying workspace');
-            const filePath = resolveSafePath(REPO_ROOT, String(args.path ?? ''));
+            if (!isSelf && !ws.worktreePath) throw new Error('No local worktree available to write');
+            const filePath = resolveSafePath(rootDir, String(args.path ?? ''));
             fs.mkdirSync(path.dirname(filePath), { recursive: true });
             fs.writeFileSync(filePath, String(args.content ?? ''), 'utf-8');
             result = { ok: true, path: args.path };

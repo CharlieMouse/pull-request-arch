@@ -37,10 +37,13 @@ function estimateLeafSize(node: PlanNode): { width: number; height: number } {
   const titleLen = node.title.length;
   const descLen = node.description?.length ?? 0;
   const badgeCount = node.fileBadges?.length ?? 0;
-  const width = Math.max(210, Math.min(310, Math.max(titleLen * 8 + 36, Math.min(descLen, 42) * 6 + 32)));
-  const descLines = node.description ? Math.ceil(node.description.length / 36) : 0;
-  const badgeRows = badgeCount > 0 ? Math.ceil(badgeCount / 2) : 0;
-  const height = 42 + descLines * 16 + badgeRows * 26 + 14;
+  const width = Math.max(
+    230,
+    Math.min(320, Math.max(titleLen * 8.5 + 44, Math.min(descLen, 44) * 6.5 + 36))
+  );
+  const descLines = node.description ? Math.ceil(node.description.length / 32) : 0;
+  const badgeRows = badgeCount > 0 ? badgeCount : 0;
+  const height = 44 + descLines * 17 + badgeRows * 26 + 16;
   return { width, height };
 }
 
@@ -50,12 +53,13 @@ function toElkNode(node: PlanNode): ElkNode {
     const { width, height } = estimateLeafSize(node);
     return { id: node.id, width, height };
   }
+  const topPad = node.description ? 66 : 48;
   return {
     id: node.id,
     layoutOptions: {
-      'elk.padding': '[top=46,left=18,bottom=18,right=18]',
-      'elk.spacing.nodeNode': '20',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '36',
+      'elk.padding': `[top=${topPad},left=20,bottom=20,right=20]`,
+      'elk.spacing.nodeNode': '24',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '44',
     },
     children: node.children!.map(toElkNode),
   };
@@ -95,8 +99,8 @@ export async function computePlanLayout(planDoc: PlanDoc): Promise<LayoutResult>
       'elk.algorithm': 'layered',
       'elk.direction': 'RIGHT',
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-      'elk.spacing.nodeNode': '32',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '56',
+      'elk.spacing.nodeNode': '40',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '88',
       'elk.edgeRouting': 'ORTHOGONAL',
       'elk.padding': '[top=24,left=24,bottom=24,right=24]',
     },

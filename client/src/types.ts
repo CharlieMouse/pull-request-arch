@@ -80,10 +80,18 @@ export interface FileDiff {
   deletions?: number;
 }
 
+export interface CheckRunSummary {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  htmlUrl: string;
+}
+
 export interface Workspace {
   id: string;
   name: string;
-  kind: 'self' | 'pr';
+  kind: 'self' | 'pr' | 'repo';
   repo?: string;
   prNumber?: number;
   prTitle?: string;
@@ -92,6 +100,7 @@ export interface Workspace {
   error?: string;
   planDoc: PlanDoc;
   checklist: ReviewCriterion[];
+  checkRuns?: CheckRunSummary[];
   messages: ChatMessage[];
   createdAt: string;
 }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GitPullRequest, Moon, RefreshCw, Sun, Trash2, Wrench, X } from 'lucide-react';
+import { FolderGit2, GitPullRequest, Moon, RefreshCw, Sun, Trash2, Wrench, X } from 'lucide-react';
 import { AppSettings, PullRequestSummary, Workspace } from '../types';
 
 interface DrawerProps {
@@ -18,6 +18,7 @@ interface DrawerProps {
   onSelectRepo: (repo: string) => void;
   onRefreshPrs: () => void;
   onStartReview: (pr: PullRequestSummary) => void;
+  onOpenRepoWorkspace: (repo: string) => void;
   onSelectWorkspace: (workspaceId: string) => void;
 }
 
@@ -37,6 +38,7 @@ export const Drawer: React.FC<DrawerProps> = ({
   onSelectRepo,
   onRefreshPrs,
   onStartReview,
+  onOpenRepoWorkspace,
   onSelectWorkspace,
 }) => {
   const [tab, setTab] = useState<'prs' | 'workspaces'>('prs');
@@ -214,6 +216,15 @@ export const Drawer: React.FC<DrawerProps> = ({
                 <button className="icon-btn" onClick={onRefreshPrs} title="Refresh PRs">
                   <RefreshCw size={14} className={prsLoading ? 'spin' : ''} />
                 </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => onOpenRepoWorkspace(settings.selectedRepo)}
+                  title="Map full repository architecture (loads docs/architecture.plandoc.json if cached)"
+                  disabled={!settings.selectedRepo}
+                >
+                  <FolderGit2 size={14} />
+                  <span>Map Repo</span>
+                </button>
               </div>
 
               {prsError && (
@@ -323,6 +334,8 @@ export const Drawer: React.FC<DrawerProps> = ({
                   >
                     {ws.kind === 'self' ? (
                       <Wrench size={16} style={{ color: '#fbbf24', flexShrink: 0 }} />
+                    ) : ws.kind === 'repo' ? (
+                      <FolderGit2 size={16} style={{ color: '#60a5fa', flexShrink: 0 }} />
                     ) : (
                       <GitPullRequest size={16} style={{ color: '#4ade80', flexShrink: 0 }} />
                     )}
@@ -339,7 +352,11 @@ export const Drawer: React.FC<DrawerProps> = ({
                         {ws.name}
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                        {ws.kind === 'self' ? 'Self-modifying workspace' : `Status: ${ws.status}`}
+                        {ws.kind === 'self'
+                          ? 'Self-modifying workspace'
+                          : ws.kind === 'repo'
+                            ? `Repo architecture · ${ws.status}`
+                            : `Status: ${ws.status}`}
                       </div>
                     </div>
                   </button>

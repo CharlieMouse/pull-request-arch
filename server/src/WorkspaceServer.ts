@@ -1,13 +1,14 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { Server as HttpServer } from 'node:http';
 import { runAgentTurn } from './agent.js';
-import { fetchPullRequestDetail, fetchPullRequestFiles } from './github.js';
+import { fetchCheckRuns, fetchPullRequestDetail, fetchPullRequestFiles } from './github.js';
 import { getPublicSettings } from './settings.js';
 import { ToolCallLog, Workspace } from './types.js';
 import {
   addNodeComment,
   appendMessage,
   createOrResetPrWorkspace,
+  createOrResetRepoWorkspace,
   deleteNodeComment,
   ensureSelfWorkspace,
   listWorkspaces,
@@ -15,7 +16,7 @@ import {
   saveWorkspace,
   updateChecklistVerdict,
 } from './workspaces.js';
-import { preparePrWorktree } from './worktree.js';
+import { preparePrWorktree, prepareRepoWorktree, readRepoPlanDoc } from './worktree.js';
 
 export class WorkspaceServer {
   private wss: WebSocketServer;
@@ -64,6 +65,14 @@ export class WorkspaceServer {
             const targetWs = loadWorkspace(msg.workspaceId) ?? ensureSelfWorkspace();
             updateChecklistVerdict(targetWs, msg.criterionId, msg.verdict);
             this.broadcast({ type: 'workspace_updated', workspace: targetWs });
+          } else if (msg.type === 'refresh_check_runs' && msg.workspaceId) {
+            const targetWs = loadWorkspace(msg.workspaceId);
+            if (targetWs?.kind === 'pr' && targetWs.repo && targetWs.prNumber) {
+              const detail = await fetchPullRequestDetail(targetWs.repo, targetWs.prNumber);
+              targetWs.checkRuns = await fetchCheckRuns(targetWs.repo, detail.headSha);
+              saveWorkspace(targetWs);
+              this.broadcast({ type: 'workspace_updated', workspace: targetWs });
+            }
           }
         } catch (err) {
           this.send(ws, {
@@ -158,7 +167,27 @@ export class WorkspaceServer {
           fetchPullRequestFiles(repo, prNumber),
         ]);
 
+        ws.checkRuns = await fetchCheckRuns(repo, detail.headSha);
         ws.status = 'ready';
+
+        const cachedPrDoc = readRepoPlanDoc(
+          ws.worktreePath,
+          `docs/reviews/pr-${prNumber}.plandoc.json`
+        );
+        if (cachedPrDoc) {
+          ws.planDoc = cachedPrDoc;
+          appendMessage(ws, {
+            id: `assistant-cached-${Date.now()}`,
+            role: 'assistant',
+            content: `Loaded cached PR review diagram from \`docs/reviews/pr-${prNumber}.plandoc.json\` (no AI generation needed).`,
+            timestamp: new Date().toISOString(),
+          });
+          saveWorkspace(ws);
+          this.broadcast({ type: 'workspace_updated', workspace: ws });
+          return;
+        }
+
+        const baselineArch = readRepoPlanDoc(ws.worktreePath, 'docs/architecture.plandoc.json');
         saveWorkspace(ws);
         this.broadcast({ type: 'workspace_updated', workspace: ws });
 
@@ -167,11 +196,25 @@ export class WorkspaceServer {
           .map((f) => `- ${f.path} [${f.status}] (+${f.additions ?? 0}/-${f.deletions ?? 0})`)
           .join('\n');
 
+        const ciSummary =
+          ws.checkRuns.length > 0
+            ? ws.checkRuns
+                .map((c) => `- ${c.name}: ${c.conclusion ?? c.status}`)
+                .join('\n')
+            : '(No GitHub Check Runs reported yet)';
+
+        const baselineHint = baselineArch
+          ? `\nBaseline repository architecture (from docs/architecture.plandoc.json):\n${JSON.stringify(baselineArch).slice(0, 2500)}\n`
+          : '';
+
         const reviewPrompt = `Analyze Pull Request #${prNumber} ("${detail.title}") in ${repo}.
 Author: ${detail.author} (${detail.headRef} -> ${detail.baseRef})
 Description:
 ${detail.body.slice(0, 1500)}
 
+CI Check Runs:
+${ciSummary}
+${baselineHint}
 Changed files:
 ${filesSummary}
 
@@ -181,6 +224,50 @@ ${filesSummary}
 4. Provide a concise architectural summary of what this PR changes.`;
 
         await this.handleChat(ws.id, reviewPrompt);
+      } catch (err) {
+        ws.status = 'error';
+        ws.error = err instanceof Error ? err.message : String(err);
+        saveWorkspace(ws);
+        this.broadcast({ type: 'workspace_updated', workspace: ws });
+      }
+    })();
+
+    return ws;
+  }
+
+  public async openRepoWorkspace(repo: string): Promise<Workspace> {
+    const ws = createOrResetRepoWorkspace(repo);
+    this.broadcast({ type: 'workspace_created', workspace: ws });
+
+    void (async () => {
+      try {
+        ws.worktreePath = await prepareRepoWorktree(repo);
+        ws.status = 'ready';
+
+        const cachedArch = readRepoPlanDoc(ws.worktreePath, 'docs/architecture.plandoc.json');
+        if (cachedArch) {
+          ws.planDoc = cachedArch;
+          appendMessage(ws, {
+            id: `assistant-cached-${Date.now()}`,
+            role: 'assistant',
+            content:
+              'Loaded cached architecture from `docs/architecture.plandoc.json` (no AI generation needed).',
+            timestamp: new Date().toISOString(),
+          });
+          saveWorkspace(ws);
+          this.broadcast({ type: 'workspace_updated', workspace: ws });
+          return;
+        }
+
+        saveWorkspace(ws);
+        this.broadcast({ type: 'workspace_updated', workspace: ws });
+
+        const prompt = `Inspect the repository ${repo} checked out at ${ws.worktreePath}.
+1. Call \`list_files\` and \`read_file\` on key entry points/configs (e.g. package.json, README, main source files).
+2. Call \`edit_plandoc\` to create a clean, hierarchical architecture diagram of the entire repository with clickable \`fileBadges\` and labeled edges.
+3. Summarize the repository's architecture concisely.`;
+
+        await this.handleChat(ws.id, prompt);
       } catch (err) {
         ws.status = 'error';
         ws.error = err instanceof Error ? err.message : String(err);

@@ -24,6 +24,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [geminiModel, setGeminiModel] = useState(settings.geminiModel);
   const [saving, setSaving] = useState(false);
 
+  React.useEffect(() => {
+    setGeminiModel(settings.geminiModel);
+  }, [settings.geminiModel, open]);
+
   if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
